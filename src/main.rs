@@ -15,7 +15,7 @@ use grammar::worker::Worker;
 #[derive(Debug, Parser)]
 #[command(name = "grammar", version)]
 struct Cli {
-    /// LanguageTool API base URL [default: config file, then http://192.168.1.19:1279/v2]
+    /// LanguageTool API base URL [default: config file, then http://localhost:8081/v2]
     #[arg(long, global = true, env = "LT_SERVER")]
     server: Option<String>,
     /// Language code (e.g. en-US, fr) or "auto" [default: auto]

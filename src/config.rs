@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-pub const DEFAULT_SERVER: &str = "http://192.168.1.19:1279/v2";
+/// LanguageTool's standard self-hosted port. Point `server` in the config file elsewhere.
+pub const DEFAULT_SERVER: &str = "http://localhost:8081/v2";
 
 /// Settings from `~/.config/grammar/config.toml`. Every field is optional; CLI flags win.
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]

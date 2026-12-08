@@ -17,7 +17,7 @@ release: ## Optimized build (target/release/grammar)
 test: ## Unit and fake-server tests
 	$(CARGO) test
 
-test-server: ## Also run the test that hits the real LanguageTool server
+test-server: ## Also run the real-server test (LT_SERVER=url, default localhost:8081)
 	$(CARGO) test -- --include-ignored
 
 lint: ## Clippy with warnings as errors

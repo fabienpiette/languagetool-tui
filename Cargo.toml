@@ -2,6 +2,9 @@
 name = "grammar"
 version = "0.1.0"
 edition = "2024"
+description = "Terminal UI for a LanguageTool server: review a file, filter stdin, or edit with live checking"
+repository = "https://github.com/fabienpiette/languagetool-tui"
+rust-version = "1.100"
 
 [dependencies]
 anyhow = "1"

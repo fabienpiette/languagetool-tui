@@ -34,7 +34,7 @@ unsaved). Other keys edit text (emacs-style bindings from ratatui-textarea).
 `~/.config/grammar/config.toml`, every key optional; command-line flags win:
 
 ```toml
-server = "http://192.168.1.19:1279/v2"
+server = "http://localhost:8081/v2"   # the default; point it at your server
 language = "auto"          # or en-US, fr, de-DE…
 level = "picky"            # optional
 mother_tongue = "fr"       # enables false-friend rules
@@ -56,7 +56,7 @@ disabled_rules = ["WHITESPACE_RULE"]
 
 ```sh
 make test           # unit + fake-server tests
-make test-server    # also hits the real LanguageTool server
+LT_SERVER=http://host:8081/v2 make test-server   # also hits a real server
 make ci             # fmt-check, clippy -D warnings, tests
 make run-check FILE=notes.md
 make run-edit [FILE=notes.md]

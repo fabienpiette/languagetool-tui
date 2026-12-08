@@ -171,9 +171,11 @@ fn gets_languages() {
 }
 
 #[test]
-#[ignore = "requires the self-hosted LanguageTool server"]
+#[ignore = "requires a LanguageTool server: set LT_SERVER, default http://localhost:8081/v2"]
 fn real_server() {
-    let response = Client::new("http://192.168.1.19:1279/v2")
+    let server =
+        std::env::var("LT_SERVER").unwrap_or_else(|_| grammar::config::DEFAULT_SERVER.to_string());
+    let response = Client::new(server)
         .check(
             TEXT,
             &CheckOptions {

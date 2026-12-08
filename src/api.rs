@@ -104,7 +104,7 @@ pub struct LanguageInfo {
     pub long_code: String,
 }
 
-/// Blocking client. `base` is e.g. `http://192.168.1.19:1279/v2` (no trailing slash).
+/// Blocking client. `base` is e.g. `http://localhost:8081/v2` (no trailing slash).
 #[derive(Debug, Clone)]
 pub struct Client {
     base: String,
