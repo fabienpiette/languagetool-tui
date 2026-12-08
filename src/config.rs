@@ -55,7 +55,9 @@ pub fn merge(
             .unwrap_or_else(|| DEFAULT_SERVER.to_string())
             .trim_end_matches('/')
             .to_string(),
-        language: language.or(file.language).unwrap_or_else(|| "auto".to_string()),
+        language: language
+            .or(file.language)
+            .unwrap_or_else(|| "auto".to_string()),
         level: level.or(file.level),
         mother_tongue: mother_tongue.or(file.mother_tongue),
         disabled_rules: file.disabled_rules,
@@ -68,8 +70,10 @@ mod tests {
 
     #[test]
     fn cli_overrides_file_and_defaults_apply() {
-        let file: FileConfig =
-            toml::from_str("server = \"http://h/v2/\"\nlanguage = \"fr\"\ndisabled_rules = [\"X\"]").unwrap();
+        let file: FileConfig = toml::from_str(
+            "server = \"http://h/v2/\"\nlanguage = \"fr\"\ndisabled_rules = [\"X\"]",
+        )
+        .unwrap();
         let c = merge(file.clone(), None, Some("de-DE".into()), None, None);
         assert_eq!(c.server, "http://h/v2");
         assert_eq!(c.language, "de-DE");

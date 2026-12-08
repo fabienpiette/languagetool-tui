@@ -1393,6 +1393,7 @@ dependencies = [
  "directories",
  "ratatui",
  "ratatui-textarea",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -2128,6 +2129,7 @@ dependencies = [
  "ratatui-core",
  "ratatui-crossterm",
  "ratatui-widgets",
+ "regex",
  "unicode-segmentation",
  "unicode-width",
 ]

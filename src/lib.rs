@@ -13,4 +13,5 @@ pub mod config;
 pub mod fixes;
 pub mod offsets;
 pub mod term;
+pub mod ui;
 pub mod worker;
