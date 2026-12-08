@@ -8,12 +8,14 @@ use std::io::Write;
 use std::sync::{Mutex, Once};
 
 use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
+use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
+use ratatui::buffer::Cell;
 use ratatui::crossterm::ExecutableCommand;
 use ratatui::crossterm::cursor::Show;
 use ratatui::crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
+use ratatui::layout::{Position, Size};
 
 /// Where the TUI draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +24,53 @@ pub enum Target {
     Tty,
 }
 
-pub type Tui = Terminal<CrosstermBackend<Box<dyn std::io::Write + Send>>>;
+pub type Tui = Terminal<NoCursorQuery<CrosstermBackend<Box<dyn std::io::Write + Send>>>>;
+
+/// Backend wrapper that never asks the terminal where the cursor is.
+///
+/// `crossterm::cursor::position()` always writes its `ESC[6n` query to **stdout**, whatever
+/// writer the backend draws on. In `lt pipe`, stdout is the data stream, so the query would end
+/// up in the output (and the answer never arrives). ratatui asks in `Terminal::clear`, which also
+/// runs on every resize. On a fullscreen alternate screen the origin is a correct answer.
+pub struct NoCursorQuery<B>(pub B);
+
+impl<B: Backend> Backend for NoCursorQuery<B> {
+    type Error = B::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
+    where
+        I: Iterator<Item = (u16, u16, &'a Cell)>,
+    {
+        self.0.draw(content)
+    }
+    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
+        self.0.hide_cursor()
+    }
+    fn show_cursor(&mut self) -> Result<(), Self::Error> {
+        self.0.show_cursor()
+    }
+    fn get_cursor_position(&mut self) -> Result<Position, Self::Error> {
+        Ok(Position::ORIGIN)
+    }
+    fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> Result<(), Self::Error> {
+        self.0.set_cursor_position(position)
+    }
+    fn clear(&mut self) -> Result<(), Self::Error> {
+        self.0.clear()
+    }
+    fn clear_region(&mut self, clear_type: ClearType) -> Result<(), Self::Error> {
+        self.0.clear_region(clear_type)
+    }
+    fn size(&self) -> Result<Size, Self::Error> {
+        self.0.size()
+    }
+    fn window_size(&mut self) -> Result<WindowSize, Self::Error> {
+        self.0.window_size()
+    }
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        self.0.flush()
+    }
+}
 
 /// The target set by the last successful [`init`], used by [`restore`]. Cleared by `restore`.
 static TARGET: Mutex<Option<Target>> = Mutex::new(None);
@@ -64,7 +112,7 @@ pub fn init(target: Target) -> anyhow::Result<Tui> {
     }
     *lock_target() = Some(target);
 
-    let mut terminal = match Terminal::new(CrosstermBackend::new(writer)) {
+    let mut terminal = match Terminal::new(NoCursorQuery(CrosstermBackend::new(writer))) {
         Ok(t) => t,
         Err(e) => {
             let _ = restore();
@@ -98,6 +146,18 @@ pub fn restore() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_and_resize_never_query_the_real_cursor() {
+        use ratatui::backend::TestBackend;
+        let mut inner = TestBackend::new(10, 4);
+        inner.set_cursor_position(Position::new(7, 3)).unwrap();
+        let mut term = Terminal::new(NoCursorQuery(inner)).unwrap();
+        // Both paths call get_cursor_position; the wrapper answers without asking the backend.
+        term.clear().unwrap();
+        term.resize(ratatui::layout::Rect::new(0, 0, 8, 3)).unwrap();
+        assert_eq!(term.get_cursor_position().unwrap(), Position::ORIGIN);
+    }
 
     #[test]
     fn restore_is_harmless_without_init_and_when_repeated() {
