@@ -113,8 +113,13 @@ pub struct Client {
 
 impl Client {
     pub fn new(base: impl Into<String>) -> Self {
-        let _ = (base.into(), reqwest::blocking::Client::new());
-        todo!("step 2")
+        Self {
+            base: base.into().trim_end_matches('/').to_owned(),
+            http: reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .expect("failed to initialize HTTP client"),
+        }
     }
 
     pub fn base(&self) -> &str {
@@ -123,12 +128,49 @@ impl Client {
 
     /// `POST {base}/check` as a form. Non-2xx responses become errors carrying the body text.
     pub fn check(&self, text: &str, opts: &CheckOptions) -> anyhow::Result<CheckResponse> {
-        let _ = (text, opts, &self.http);
-        todo!("step 2")
+        let mut form = vec![("text", text), ("language", opts.language.as_str())];
+        if let Some(level) = opts.level.as_deref().filter(|value| !value.is_empty()) {
+            form.push(("level", level));
+        }
+        if let Some(mother_tongue) = opts
+            .mother_tongue
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            form.push(("motherTongue", mother_tongue));
+        }
+        let disabled_rules = opts
+            .disabled_rules
+            .iter()
+            .filter(|rule| !rule.is_empty())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(",");
+        if !disabled_rules.is_empty() {
+            form.push(("disabledRules", &disabled_rules));
+        }
+        let response = self
+            .http
+            .post(format!("{}/check", self.base))
+            .form(&form)
+            .send()?;
+        let status = response.status();
+        if !status.is_success() {
+            anyhow::bail!(
+                "LanguageTool /check returned {status}: {}",
+                response.text()?
+            );
+        }
+        Ok(response.json()?)
     }
 
     /// `GET {base}/languages`.
     pub fn languages(&self) -> anyhow::Result<Vec<LanguageInfo>> {
-        todo!("step 2")
+        Ok(self
+            .http
+            .get(format!("{}/languages", self.base))
+            .send()?
+            .error_for_status()?
+            .json()?)
     }
 }
