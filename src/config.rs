@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 pub const DEFAULT_SERVER: &str = "http://192.168.1.19:1279/v2";
 
-/// Settings from `~/.config/lt/config.toml`. Every field is optional; CLI flags win.
+/// Settings from `~/.config/grammar/config.toml`. Every field is optional; CLI flags win.
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]
 #[serde(default, rename_all = "snake_case")]
 pub struct FileConfig {
@@ -27,7 +27,7 @@ pub struct Config {
 }
 
 pub fn config_path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "lt").map(|d| d.config_dir().join("config.toml"))
+    directories::ProjectDirs::from("", "", "grammar").map(|d| d.config_dir().join("config.toml"))
 }
 
 pub fn load_file(path: Option<PathBuf>) -> Result<FileConfig> {
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn missing_file_is_default() {
-        let c = load_file(Some(PathBuf::from("/nonexistent/lt/config.toml"))).unwrap();
+        let c = load_file(Some(PathBuf::from("/nonexistent/grammar/config.toml"))).unwrap();
         assert_eq!(c, FileConfig::default());
     }
 }

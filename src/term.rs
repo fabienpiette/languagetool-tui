@@ -29,7 +29,7 @@ pub type Tui = Terminal<NoCursorQuery<CrosstermBackend<Box<dyn std::io::Write + 
 /// Backend wrapper that never asks the terminal where the cursor is.
 ///
 /// `crossterm::cursor::position()` always writes its `ESC[6n` query to **stdout**, whatever
-/// writer the backend draws on. In `lt pipe`, stdout is the data stream, so the query would end
+/// writer the backend draws on. In `grammar pipe`, stdout is the data stream, so the query would end
 /// up in the output (and the answer never arrives). ratatui asks in `Terminal::clear`, which also
 /// runs on every resize. On a fullscreen alternate screen the origin is a correct answer.
 pub struct NoCursorQuery<B>(pub B);

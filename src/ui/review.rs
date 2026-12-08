@@ -1,5 +1,5 @@
 //! Review screen: walk through the matches of one check, accept or skip each fix.
-//! Used by `lt check FILE` and `lt pipe`.
+//! Used by `grammar check FILE` and `grammar pipe`.
 
 use anyhow::Result;
 use ratatui::Frame;

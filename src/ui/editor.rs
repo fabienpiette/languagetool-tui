@@ -1,5 +1,5 @@
 //! Live editor: a text area that is re-checked shortly after you stop typing, with the issues
-//! listed beside it. Used by `lt edit [FILE]`.
+//! listed beside it. Used by `grammar edit [FILE]`.
 //!
 //! Every edit bumps `version`. After [`DEBOUNCE`] without edits the text is sent to the worker
 //! with `id = version`. A result is *fresh* only while its id still equals `version`; fixes are
@@ -261,7 +261,7 @@ impl<'a> Editor<'a> {
 
     pub fn save(&mut self) -> Result<()> {
         let Some(path) = &self.path else {
-            self.status = Some("No file: start with `lt edit FILE` to save.".into());
+            self.status = Some("No file: start with `grammar edit FILE` to save.".into());
             return Ok(());
         };
         std::fs::write(path, self.text()).with_context(|| format!("writing {}", path.display()))?;

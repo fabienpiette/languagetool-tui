@@ -4,16 +4,16 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
-use lt::api::{CheckOptions, CheckResponse, Client};
-use lt::config::{self, Config};
-use lt::term::{self, Target};
-use lt::ui::editor::{self, Editor};
-use lt::ui::review::{self, Outcome, ReviewState};
-use lt::worker::Worker;
+use grammar::api::{CheckOptions, CheckResponse, Client};
+use grammar::config::{self, Config};
+use grammar::term::{self, Target};
+use grammar::ui::editor::{self, Editor};
+use grammar::ui::review::{self, Outcome, ReviewState};
+use grammar::worker::Worker;
 
 /// Check text with a LanguageTool server, in the terminal.
 #[derive(Debug, Parser)]
-#[command(name = "lt", version)]
+#[command(name = "grammar", version)]
 struct Cli {
     /// LanguageTool API base URL [default: config file, then http://192.168.1.19:1279/v2]
     #[arg(long, global = true, env = "LT_SERVER")]
@@ -146,11 +146,11 @@ fn cmd_pipe(cfg: &Config, clipboard: bool) -> Result<()> {
         s
     };
     // Whatever happens below, the original text must come out (a filter that prints nothing
-    // would wipe the buffer in `:%!lt pipe`).
+    // would wipe the buffer in `:%!grammar pipe`).
     let output = match pipe_review(cfg, &text, clipboard) {
         Ok(out) => out,
         Err(e) => {
-            eprintln!("lt: {e:#}");
+            eprintln!("grammar: {e:#}");
             text.clone()
         }
     };
@@ -188,7 +188,7 @@ fn pipe_review(cfg: &Config, text: &str, clipboard: bool) -> Result<String> {
 }
 
 /// X11/Wayland clipboards are served by the process that set them, so the text would vanish when
-/// `lt` exits. Hand it to a detached copy of ourselves that serves it until replaced.
+/// `grammar` exits. Hand it to a detached copy of ourselves that serves it until replaced.
 fn spawn_clip_server(text: &str) -> Result<()> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};

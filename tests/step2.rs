@@ -1,4 +1,4 @@
-use lt::{
+use grammar::{
     api::{CheckOptions, CheckResponse, Client, Match, Replacement},
     fixes::{self, Decision},
     offsets,

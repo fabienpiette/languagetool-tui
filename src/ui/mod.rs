@@ -1,4 +1,4 @@
-//! Screens. `review` serves `lt check` and `lt pipe`; `editor` serves `lt edit`.
+//! Screens. `review` serves `grammar check` and `grammar pipe`; `editor` serves `grammar edit`.
 
 pub mod editor;
 pub mod review;

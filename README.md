@@ -1,20 +1,20 @@
-# lt
+# grammar
 
 A terminal UI for a [LanguageTool](https://languagetool.org) server, built with
 [ratatui](https://ratatui.rs).
 
 ```sh
-cargo install --path .
+make install        # installs grammar into ~/.local/bin (PREFIX=... to change)
 ```
 
 ## Usage
 
 | Command | What it does |
 |---|---|
-| `lt check FILE` | Review the issues one by one, then write the accepted fixes back. The original is kept as `FILE.bak`. |
-| `lt pipe` | Read stdin, review, print the fixed text to stdout. Draws on `/dev/tty`, so it works as a filter: `:%!lt pipe` in vim. Quitting prints the text unchanged. Clean text is printed straight back without opening the UI. |
-| `lt pipe --clipboard` | Same, from and back to the clipboard. |
-| `lt edit [FILE]` | Live editor: the text is re-checked 800 ms after you stop typing. |
+| `grammar check FILE` | Review the issues one by one, then write the accepted fixes back. The original is kept as `FILE.bak`. |
+| `grammar pipe` | Read stdin, review, print the fixed text to stdout. Draws on `/dev/tty`, so it works as a filter: `:%!grammar pipe` in vim. Quitting prints the text unchanged. Clean text is printed straight back without opening the UI. |
+| `grammar pipe --clipboard` | Same, from and back to the clipboard. |
+| `grammar edit [FILE]` | Live editor: the text is re-checked 800 ms after you stop typing. |
 
 Global options: `--server URL` (or `LT_SERVER`), `-l/--language CODE` (default `auto`),
 `--level picky`, `--mother-tongue CODE`.
@@ -31,7 +31,7 @@ unsaved). Other keys edit text (emacs-style bindings from ratatui-textarea).
 
 ## Configuration
 
-`~/.config/lt/config.toml`, every key optional; command-line flags win:
+`~/.config/grammar/config.toml`, every key optional; command-line flags win:
 
 ```toml
 server = "http://192.168.1.19:1279/v2"
@@ -47,13 +47,17 @@ disabled_rules = ["WHITESPACE_RULE"]
   emoji or other astral characters is fixed at the right place.
 - In the editor every occurrence of a flagged word is underlined, not only the flagged one
   (ratatui-textarea can only highlight through a search pattern). The issue list is exact.
-- On X11/Wayland, `--clipboard` leaves a small background `lt` serving the fixed text until
+- On X11/Wayland, `--clipboard` leaves a small background `grammar` serving the fixed text until
   something else is copied.
 
 ## Development
 
+`make` lists the targets. The usual ones:
+
 ```sh
-cargo test                     # unit + fake-server tests
-cargo test -- --ignored        # also hits the real server
-cargo clippy --all-targets -- -D warnings
+make test           # unit + fake-server tests
+make test-server    # also hits the real LanguageTool server
+make ci             # fmt-check, clippy -D warnings, tests
+make run-check FILE=notes.md
+make run-edit [FILE=notes.md]
 ```

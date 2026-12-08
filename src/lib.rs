@@ -1,4 +1,4 @@
-//! `lt`: a terminal UI for a LanguageTool server.
+//! `grammar`: a terminal UI for a LanguageTool server.
 //!
 //! Modules:
 //! - [`api`]: blocking HTTP client and serde types for `/v2/check` and `/v2/languages`.
@@ -6,7 +6,7 @@
 //! - [`fixes`]: per-match decisions and applying accepted replacements to the text.
 //! - [`worker`]: background thread that runs checks so the UI never blocks.
 //! - [`term`]: terminal setup/teardown (stdout or `/dev/tty`), panic-safe.
-//! - [`config`]: `~/.config/lt/config.toml` merged with CLI flags.
+//! - [`config`]: `~/.config/grammar/config.toml` merged with CLI flags.
 
 pub mod api;
 pub mod config;
