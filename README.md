@@ -36,7 +36,13 @@ With `~/.local/bin` on your `PATH`, plain `grammar` works too.
 
 **Release binary** (Linux x86_64): a static `grammar-x86_64-unknown-linux-musl` from the
 [releases](https://github.com/fabienpiette/languagetool-tui/releases), as in the Quick Start. It runs on
-any x86_64 Linux. Later versions: `grammar update`.
+any x86_64 Linux. Later versions: `grammar update`. Since v0.2.1 each binary is signed with
+[minisign](https://jedisct1.github.io/minisign/); to check a download by hand, with
+[`minisign.pub`](minisign.pub) from this repository and the release's `.minisig` next to the binary:
+
+```sh
+minisign -V -p minisign.pub -m grammar-x86_64-unknown-linux-musl
+```
 
 **From source** (Linux; other systems are untested. Rust 1.100, pinned in `.tool-versions`):
 
@@ -128,7 +134,8 @@ make run-edit [FILE=notes.md]
 The UTF-16 offset conversion lives in `src/offsets.rs`. The demo above is recorded with
 [vhs](https://github.com/charmbracelet/vhs): `vhs docs/demo.tape`.
 
-Releases: pushing a tag `vX.Y.Z` that matches the version in `Cargo.toml` publishes a new release.
+Releases: pushing a tag `vX.Y.Z` that matches the version in `Cargo.toml` publishes a new release,
+signed with the key in the `MINISIGN_SECRET_KEY` repository secret (public half: `minisign.pub`).
 
 ## Acknowledgments
 
