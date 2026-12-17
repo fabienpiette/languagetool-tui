@@ -48,6 +48,40 @@ pub struct Editor<'a> {
     list: ListState,
     popup: bool,
     confirm_quit: bool,
+    /// The Ctrl-g "fix all" walk while it runs.
+    walk: Option<Walk>,
+}
+
+/// Ctrl-g: go through a snapshot of the issues in text order. Fixes are applied to the text
+/// as the walk goes, without re-checking, so the offsets of the issues still ahead are shifted
+/// by `delta`, the change in UTF-16 length caused by the fixes applied so far.
+struct Walk {
+    /// Visible matches of the fresh check, sorted by offset (offsets in the original text).
+    matches: Vec<Match>,
+    /// Index of the match being handled.
+    next: usize,
+    delta: isize,
+    /// End of the last applied fix, in original UTF-16 units: a later overlapping match is skipped.
+    last_end: usize,
+    auto: usize,
+    chosen: usize,
+    skipped: usize,
+}
+
+impl Walk {
+    fn summary(&self) -> String {
+        format!(
+            "Fixed {} ({} automatically), skipped {}.",
+            self.auto + self.chosen,
+            self.auto,
+            self.skipped
+        )
+    }
+
+    /// Offset of `m` in the current text.
+    fn shifted(&self, m: &Match) -> usize {
+        m.offset.saturating_add_signed(self.delta)
+    }
 }
 
 struct Checked {
@@ -81,6 +115,7 @@ impl<'a> Editor<'a> {
             list: ListState::default(),
             popup: false,
             confirm_quit: false,
+            walk: None,
         }
     }
 
@@ -107,7 +142,12 @@ impl<'a> Editor<'a> {
 
     /// The request to send now, if the text changed and the user paused long enough.
     pub fn tick(&mut self, now: Instant) -> Option<Request> {
-        if self.sent_version == self.version || now.duration_since(self.last_edit) < DEBOUNCE {
+        // A walk edits the text step by step; its offsets don't need, and a result would not
+        // match, the half-fixed text. The walk asks for a re-check when it ends.
+        if self.walk.is_some()
+            || self.sent_version == self.version
+            || now.duration_since(self.last_edit) < DEBOUNCE
+        {
             return None;
         }
         self.sent_version = self.version;
@@ -219,6 +259,25 @@ impl<'a> Editor<'a> {
         self.jump_to_selected();
     }
 
+    /// Replace `utf16_len` units at `utf16_offset` of the current text with `rep`, through the
+    /// text area's own edit calls so the change can be undone.
+    fn replace_at(&mut self, utf16_offset: usize, utf16_len: usize, rep: &str) {
+        let text = self.text();
+        let sp = offsets::span(&text, utf16_offset, utf16_len);
+        let chars = text[sp.start..sp.end].chars().count();
+        self.jump_to(&text, sp.start);
+        self.textarea.delete_str(chars);
+        self.textarea.insert_str(rep);
+    }
+
+    fn jump_to(&mut self, text: &str, byte: usize) {
+        let (row, col) = offsets::row_col(text, byte);
+        self.textarea.move_cursor(CursorMove::Jump(
+            u16::try_from(row).unwrap_or(u16::MAX),
+            u16::try_from(col).unwrap_or(u16::MAX),
+        ));
+    }
+
     /// Replace the selected match with its replacement `r`.
     fn accept(&mut self, r: usize, now: Instant) {
         let Some(c) = self.fresh() else { return };
@@ -228,11 +287,8 @@ impl<'a> Editor<'a> {
         let Some(rep) = m.replacements.get(r).map(|x| x.value.clone()) else {
             return;
         };
-        let sp = offsets::span(&c.text, m.offset, m.length);
-        let chars = c.text[sp.start..sp.end].chars().count();
-        self.jump_to_selected();
-        self.textarea.delete_str(chars);
-        self.textarea.insert_str(rep);
+        let (offset, length) = (m.offset, m.length);
+        self.replace_at(offset, length, &rep);
         self.edited(now);
         // Re-check right away so the next fix can follow quickly.
         self.last_edit = now.checked_sub(DEBOUNCE).unwrap_or(now);
@@ -259,6 +315,132 @@ impl<'a> Editor<'a> {
         self.popup = false;
     }
 
+    fn no_result_status(&mut self) {
+        self.status = Some(
+            if self.fresh().is_some() {
+                "No issues."
+            } else {
+                "Checking…"
+            }
+            .into(),
+        );
+    }
+
+    /// Start the Ctrl-g walk from the first issue in the text.
+    fn start_walk(&mut self, now: Instant) {
+        let Some(c) = self.fresh().filter(|c| !c.visible.is_empty()) else {
+            self.no_result_status();
+            return;
+        };
+        let mut matches = c.visible.clone();
+        matches.sort_by_key(|m| m.offset);
+        self.walk = Some(Walk {
+            matches,
+            next: 0,
+            delta: 0,
+            last_end: 0,
+            auto: 0,
+            chosen: 0,
+            skipped: 0,
+        });
+        self.walk_step(now);
+    }
+
+    /// Apply single-suggestion matches from the walk's position on; stop with the popup open on
+    /// the first match with zero or several suggestions, or end the walk.
+    fn walk_step(&mut self, now: Instant) {
+        loop {
+            let Some(w) = self.walk.as_mut() else { return };
+            let Some(m) = w.matches.get(w.next).cloned() else {
+                self.finish_walk(now);
+                return;
+            };
+            let ignored = m
+                .rule
+                .as_ref()
+                .is_some_and(|r| self.ignored_rules.contains(&r.id));
+            if ignored || m.offset < w.last_end {
+                w.next += 1;
+                continue;
+            }
+            if let [only] = m.replacements.as_slice() {
+                self.apply_in_walk(&m, &only.value.clone(), now);
+                let w = self.walk.as_mut().expect("walk");
+                w.auto += 1;
+                w.next += 1;
+                continue;
+            }
+            let start = w.shifted(&m);
+            let text = self.text();
+            let byte = offsets::utf16_to_byte(&text, start);
+            self.jump_to(&text, byte);
+            self.popup = true;
+            return;
+        }
+    }
+
+    fn apply_in_walk(&mut self, m: &Match, rep: &str, now: Instant) {
+        let Some(start) = self.walk.as_ref().map(|w| w.shifted(m)) else {
+            return;
+        };
+        self.replace_at(start, m.length, rep);
+        self.edited(now);
+        let w = self.walk.as_mut().expect("walk");
+        let rep_len = isize::try_from(rep.encode_utf16().count()).unwrap_or(isize::MAX);
+        let old_len = isize::try_from(m.length).unwrap_or(isize::MAX);
+        w.delta += rep_len - old_len;
+        w.last_end = m.offset + m.length;
+    }
+
+    fn finish_walk(&mut self, now: Instant) {
+        let Some(w) = self.walk.take() else { return };
+        self.popup = false;
+        self.status = Some(w.summary());
+        // Re-check the fixed text right away.
+        self.last_edit = now.checked_sub(DEBOUNCE).unwrap_or(now);
+    }
+
+    /// Keys while the walk waits on a match. Every key is the walk's: typing would move the
+    /// text under the shifted offsets.
+    fn walk_key(&mut self, code: KeyCode, now: Instant) {
+        let Some(m) = self
+            .walk
+            .as_ref()
+            .and_then(|w| w.matches.get(w.next))
+            .cloned()
+        else {
+            return;
+        };
+        match code {
+            KeyCode::Char(c @ '1'..='9') => {
+                if let Some(rep) = m.replacements.get(c as usize - '1' as usize) {
+                    self.apply_in_walk(&m, &rep.value.clone(), now);
+                    let w = self.walk.as_mut().expect("walk");
+                    w.chosen += 1;
+                    w.next += 1;
+                    self.walk_step(now);
+                }
+            }
+            KeyCode::Char('s') | KeyCode::Char(' ') => {
+                let w = self.walk.as_mut().expect("walk");
+                w.skipped += 1;
+                w.next += 1;
+                self.walk_step(now);
+            }
+            KeyCode::Char('i') => {
+                if let Some(r) = &m.rule {
+                    self.ignored_rules.insert(r.id.clone());
+                }
+                let w = self.walk.as_mut().expect("walk");
+                w.skipped += 1;
+                w.next += 1;
+                self.walk_step(now);
+            }
+            KeyCode::Esc => self.finish_walk(now),
+            _ => {}
+        }
+    }
+
     pub fn save(&mut self) -> Result<()> {
         let Some(path) = &self.path else {
             self.status = Some("No file: start with `grammar edit FILE` to save.".into());
@@ -277,6 +459,11 @@ impl<'a> Editor<'a> {
         let quitting = std::mem::take(&mut self.confirm_quit);
         self.status = None;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+
+        if self.walk.is_some() {
+            self.walk_key(key.code, now);
+            return Ok(Action::Continue);
+        }
 
         if self.popup {
             match key.code {
@@ -298,6 +485,7 @@ impl<'a> Editor<'a> {
                 self.status = Some("Unsaved changes: Ctrl-q again to quit, Ctrl-s to save.".into());
             }
             KeyCode::Char('s') if ctrl => self.save()?,
+            KeyCode::Char('g') if ctrl => self.start_walk(now),
             KeyCode::Char('n') if ctrl => self.select_step(true),
             KeyCode::Char('p') if ctrl => self.select_step(false),
             KeyCode::Char(' ') if ctrl => {
@@ -305,14 +493,7 @@ impl<'a> Editor<'a> {
                     self.select_at_cursor();
                     self.popup = true;
                 } else {
-                    self.status = Some(
-                        if self.fresh().is_some() {
-                            "No issues."
-                        } else {
-                            "Checking…"
-                        }
-                        .into(),
-                    );
+                    self.no_result_status();
                 }
             }
             _ => {
@@ -411,8 +592,15 @@ impl<'a> Editor<'a> {
             .highlight_style(Style::new().bg(Color::DarkGray));
         frame.render_stateful_widget(list, list_area, &mut self.list);
 
-        // Fix popup.
-        if self.popup
+        // Fix popup: the walk's match while walking (the check is stale then), else the selection.
+        if let Some(w) = &self.walk
+            && self.popup
+            && let Some(m) = w.matches.get(w.next)
+        {
+            let area = popup_area(edit_area, 7);
+            frame.render_widget(Clear, area);
+            frame.render_widget(widgets::match_panel(m, Decision::Pending), area);
+        } else if self.popup
             && let Some(c) = self.fresh()
             && let Some(m) = self.list.selected().and_then(|i| c.visible.get(i))
         {
@@ -423,6 +611,8 @@ impl<'a> Editor<'a> {
 
         let line = if let Some(s) = &self.status {
             Line::styled(s.clone(), Style::new().fg(Color::Yellow))
+        } else if let Some(w) = &self.walk {
+            widgets::walk_footer(w.next + 1, w.matches.len())
         } else if self.popup {
             widgets::keys_line(&[
                 ("1-9", "apply"),
@@ -433,6 +623,7 @@ impl<'a> Editor<'a> {
         } else {
             widgets::keys_line(&[
                 ("^Space", "fix"),
+                ("^g", "fix all"),
                 ("^n/^p", "next/prev issue"),
                 ("^s", "save"),
                 ("^q", "quit"),
@@ -624,6 +815,141 @@ mod tests {
             ed.handle_key(key(KeyCode::Char('q'), true), t0).unwrap(),
             Action::Quit
         );
+    }
+
+    /// Start an editor on TEXT with a fresh check whose response `edit` may change first.
+    fn walk_editor(edit: impl FnOnce(&mut CheckResponse)) -> (Editor<'static>, Instant) {
+        let mut ed = Editor::new(TEXT, None);
+        let t0 = Instant::now();
+        ed.tick(t0);
+        let mut r: CheckResponse = serde_json::from_str(FIXTURE).unwrap();
+        edit(&mut r);
+        ed.on_response(Response::Checked {
+            id: 1,
+            result: Ok(r),
+        });
+        assert!(ed.fresh().is_some());
+        (ed, t0)
+    }
+
+    fn only(r: &mut CheckResponse, i: usize, value: &str) {
+        r.matches[i].replacements.retain(|x| x.value == value);
+        assert_eq!(r.matches[i].replacements.len(), 1);
+    }
+
+    fn walk_digit(ed: &Editor, value: &str) -> char {
+        let w = ed.walk.as_ref().expect("walking");
+        let r = w.matches[w.next]
+            .replacements
+            .iter()
+            .position(|x| x.value == value)
+            .unwrap();
+        char::from_digit(r as u32 + 1, 10).unwrap()
+    }
+
+    #[test]
+    fn walk_applies_single_suggestions_then_asks() {
+        let (mut ed, t0) = walk_editor(|r| {
+            only(r, 0, "This");
+            only(r, 1, "test");
+        });
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        // Both single fixes landed after the emoji, shifting "go" by +1 UTF-16 unit.
+        assert_eq!(ed.text(), "😀 This is a test. He go to school yesterday.");
+        assert!(ed.popup && ed.walk.is_some(), "waits on 'go'");
+        assert_eq!(ed.cursor(), (0, 21), "cursor on 'go'");
+        let d = walk_digit(&ed, "went");
+        ed.handle_key(key(KeyCode::Char(d), false), t0).unwrap();
+        assert_eq!(ed.text(), "😀 This is a test. He went to school yesterday.");
+        assert!(ed.walk.is_none() && !ed.popup);
+        assert_eq!(
+            ed.status.as_deref(),
+            Some("Fixed 3 (2 automatically), skipped 0.")
+        );
+        assert!(ed.tick(t0).is_some(), "re-check right after the walk");
+    }
+
+    #[test]
+    fn walk_sends_no_check_while_running() {
+        let (mut ed, t0) = walk_editor(|_| {});
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        let d = walk_digit(&ed, "This");
+        ed.handle_key(key(KeyCode::Char(d), false), t0).unwrap();
+        assert!(ed.walk.is_some());
+        assert!(ed.tick(t0 + DEBOUNCE * 10).is_none());
+    }
+
+    #[test]
+    fn walk_stops_on_issue_without_suggestion() {
+        let (mut ed, t0) = walk_editor(|r| {
+            only(r, 0, "This");
+            r.matches[1].replacements.clear();
+        });
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        assert_eq!(ed.walk.as_ref().unwrap().next, 1);
+        ed.handle_key(key(KeyCode::Char('1'), false), t0).unwrap();
+        assert_eq!(ed.walk.as_ref().unwrap().next, 1, "nothing to choose");
+        assert_eq!(ed.text(), "😀 This is a tset. He go to school yesterday.");
+        ed.handle_key(key(KeyCode::Char('s'), false), t0).unwrap();
+        assert_eq!(ed.walk.as_ref().unwrap().next, 2);
+    }
+
+    #[test]
+    fn walk_esc_keeps_applied_fixes() {
+        let (mut ed, t0) = walk_editor(|r| only(r, 0, "This"));
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        ed.handle_key(key(KeyCode::Esc, false), t0).unwrap();
+        assert!(ed.walk.is_none() && !ed.popup);
+        assert_eq!(ed.text(), "😀 This is a tset. He go to school yesterday.");
+        assert_eq!(
+            ed.status.as_deref(),
+            Some("Fixed 1 (1 automatically), skipped 0.")
+        );
+    }
+
+    #[test]
+    fn walk_ignore_rule_skips_later_matches_of_that_rule() {
+        let (mut ed, t0) = walk_editor(|_| {});
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        ed.handle_key(key(KeyCode::Char('i'), false), t0).unwrap();
+        // tset shares Ths's rule: the walk goes straight to "go".
+        assert_eq!(ed.walk.as_ref().unwrap().next, 2);
+        assert_eq!(ed.text(), TEXT);
+    }
+
+    #[test]
+    fn walk_skips_match_overlapping_an_applied_fix() {
+        let (mut ed, t0) = walk_editor(|r| {
+            // A second match inside "Ths" (offset 4..6) with a single suggestion.
+            let mut inner = r.matches[1].clone();
+            inner.offset = 4;
+            inner.length = 2;
+            inner.replacements.truncate(1);
+            r.matches.insert(1, inner);
+        });
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        let d = walk_digit(&ed, "This");
+        ed.handle_key(key(KeyCode::Char(d), false), t0).unwrap();
+        assert_eq!(ed.text(), TEXT.replacen("Ths", "This", 1));
+        assert_eq!(
+            ed.walk.as_ref().unwrap().next,
+            2,
+            "overlap skipped, waits on tset"
+        );
+    }
+
+    #[test]
+    fn walk_needs_a_fresh_check_and_blocks_typing() {
+        let mut ed = Editor::new(TEXT, None);
+        let t0 = Instant::now();
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        assert!(ed.walk.is_none());
+        assert_eq!(ed.status.as_deref(), Some("Checking…"));
+
+        let (mut ed, t0) = walk_editor(|_| {});
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        ed.handle_key(key(KeyCode::Char('x'), false), t0).unwrap();
+        assert_eq!(ed.text(), TEXT, "typing is ignored during a walk");
     }
 
     #[test]

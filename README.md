@@ -28,6 +28,8 @@ accepts every issue with a single suggestion on its own, and stops on each issue
 suggestions (or none) for `1`–`9`, `s` or `i`; `Esc` stops the walk. Nothing is written before `w`.
 
 **Editor** (`edit`): `Ctrl-Space` fix the issue under the cursor (then `1`–`9`, `i` ignore rule) ·
+`Ctrl-g` fix all (single suggestions applied on their own, a popup for each issue with several or
+none: `1`–`9`, `s` skip, `i` ignore rule, `Esc` stop; every fix can be undone with `Ctrl-u`) ·
 `Ctrl-n`/`Ctrl-p` jump to the next/previous issue · `Ctrl-s` save · `Ctrl-q` quit (asks once if
 unsaved). Other keys edit text (emacs-style bindings from ratatui-textarea).
 
