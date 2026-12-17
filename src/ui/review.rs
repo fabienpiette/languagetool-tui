@@ -183,7 +183,12 @@ impl ReviewState {
             self.start_walk();
             return None;
         }
-        if self.walking() && !ctrl && self.walk_key(key.code).is_some() {
+        // While the walk waits on an issue, every key is the walk's (Ctrl-n would otherwise move
+        // `current` away from it), except Ctrl-c, which still cancels the review.
+        if self.walking()
+            && !(ctrl && key.code == KeyCode::Char('c'))
+            && (ctrl || self.walk_key(key.code).is_some())
+        {
             self.confirm_quit = false;
             return None;
         }
@@ -521,6 +526,30 @@ mod tests {
         );
         press(&mut s, KeyCode::Char('n'));
         assert_eq!(s.current, 2, "normal keys work again");
+    }
+
+    #[test]
+    fn walk_ignores_ctrl_navigation() {
+        let mut s = state();
+        s.handle_key(ctrl('g'));
+        assert_eq!(s.current, 0);
+        s.handle_key(ctrl('n'));
+        assert_eq!(
+            s.current, 0,
+            "Ctrl-n must not move away from the walk's issue"
+        );
+        press(&mut s, KeyCode::Char('s'));
+        assert_eq!(
+            s.decisions[0],
+            Decision::Skip,
+            "s skips the issue the walk showed"
+        );
+        assert_eq!(s.current, 1);
+        assert_eq!(
+            s.handle_key(ctrl('c')),
+            Some(Outcome::Cancel),
+            "Ctrl-c still cancels"
+        );
     }
 
     #[test]

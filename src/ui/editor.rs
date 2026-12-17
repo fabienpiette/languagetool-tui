@@ -311,13 +311,19 @@ impl<'a> Editor<'a> {
             return;
         };
         self.ignored_rules.insert(id);
+        self.refresh_visible();
+        self.select_near_cursor();
+        self.popup = false;
+    }
+
+    /// Re-filter the cached matches after `ignored_rules` changed. No re-check follows an ignore
+    /// alone (the text did not change), so the list and the highlight must be updated here.
+    fn refresh_visible(&mut self) {
         if let Some(mut c) = self.check.take() {
             c.visible = self.visible_matches(&c.response);
             self.check = Some(c);
         }
         self.refresh_highlight();
-        self.select_near_cursor();
-        self.popup = false;
     }
 
     fn no_result_status(&mut self) {
@@ -435,6 +441,7 @@ impl<'a> Editor<'a> {
             KeyCode::Char('i') => {
                 if let Some(r) = &m.rule {
                     self.ignored_rules.insert(r.id.clone());
+                    self.refresh_visible();
                 }
                 let w = self.walk.as_mut().expect("walk");
                 w.skipped += 1;
@@ -968,6 +975,24 @@ mod tests {
         // tset shares Ths's rule: the walk goes straight to "go".
         assert_eq!(ed.walk.as_ref().unwrap().next, 2);
         assert_eq!(ed.text(), TEXT);
+    }
+
+    #[test]
+    fn walk_ignore_rule_without_fixes_hides_the_rule_afterwards() {
+        let (mut ed, t0) = walk_editor(|_| {});
+        ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
+        ed.handle_key(key(KeyCode::Char('i'), false), t0).unwrap();
+        ed.handle_key(key(KeyCode::Esc, false), t0).unwrap();
+        // No fix was applied, so no re-check comes: the cached list must already drop the rule.
+        assert!(ed.tick(t0 + DEBOUNCE * 10).is_none());
+        let left: Vec<String> = ed
+            .fresh()
+            .unwrap()
+            .visible
+            .iter()
+            .map(|m| m.rule.as_ref().unwrap().id.clone())
+            .collect();
+        assert_eq!(left, vec!["HE_VERB_AGR".to_string()]);
     }
 
     #[test]
