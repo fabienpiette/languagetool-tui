@@ -19,6 +19,7 @@ matches the version in `Cargo.toml` publishes a new release.
 | `grammar pipe` | Read stdin, review, print the fixed text to stdout. Draws on `/dev/tty`, so it works as a filter: `:%!grammar pipe` in vim. Quitting prints the text unchanged. Clean text is printed straight back without opening the UI. |
 | `grammar pipe --clipboard` | Same, from and back to the clipboard. |
 | `grammar edit [FILE]` | Live editor: the text is re-checked 800 ms after you stop typing. Without FILE, the first save creates `grammar-YYYY-MM-DD-HHMM.txt` in the current folder. |
+| `grammar update` | Replace the `grammar` binary with the latest [release](https://github.com/fabienpiette/languagetool-tui/releases), after checking its SHA-256. `--check` only says whether there is one. Linux x86_64 only. |
 
 Global options: `--server URL` (or `LT_SERVER`), `-l/--language CODE` (default `auto`),
 `--level picky`, `--mother-tongue CODE`.
