@@ -25,10 +25,14 @@ jobs:
         id: rust
         run: echo "version=$(awk '$1 == "rust" { print $2 }' .tool-versions)" >> "$GITHUB_OUTPUT"
 
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ steps.rust.outputs.version }}
-          targets: ${{ env.TARGET }}
+      # Plain rustup (preinstalled on the runner) rather than a third-party action: this job
+      # builds the binary users download, so it runs only first-party actions.
+      - name: Install Rust
+        env:
+          RUST_VERSION: ${{ steps.rust.outputs.version }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target "$TARGET"
+          rustup default "$RUST_VERSION"
 
       - name: Check that the tag matches the version in Cargo.toml
         if: startsWith(github.ref, 'refs/tags/')
