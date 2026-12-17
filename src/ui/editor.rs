@@ -21,6 +21,7 @@ use ratatui::widgets::{Block, Clear, List, ListItem, ListState};
 use ratatui_textarea::{CursorMove, TextArea, WrapMode};
 
 use crate::api::{CheckResponse, Match};
+use crate::clipboard;
 use crate::fixes::Decision;
 use crate::offsets;
 use crate::term::Tui;
@@ -29,10 +30,12 @@ use crate::worker::{Request, Response, Worker};
 
 pub const DEBOUNCE: Duration = Duration::from_millis(800);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Continue,
     Quit,
+    /// Ctrl-o: put this text on the clipboard (done by [`run`], so the editor stays testable).
+    Copy(String),
 }
 
 pub struct Editor<'a> {
@@ -501,6 +504,7 @@ impl<'a> Editor<'a> {
             }
             KeyCode::Char('s') if ctrl => self.save()?,
             KeyCode::Char('g') if ctrl => self.start_walk(now),
+            KeyCode::Char('o') if ctrl => return Ok(Action::Copy(self.text())),
             KeyCode::Char('n') if ctrl => self.select_step(true),
             KeyCode::Char('p') if ctrl => self.select_step(false),
             KeyCode::Char(' ') if ctrl => {
@@ -639,6 +643,7 @@ impl<'a> Editor<'a> {
             widgets::keys_line(&[
                 ("^Space", "fix"),
                 ("^g", "fix all"),
+                ("^o", "copy"),
                 ("^n/^p", "next/prev issue"),
                 ("^s", "save"),
                 ("^q", "quit"),
@@ -715,15 +720,26 @@ fn popup_area(area: Rect, height: u16) -> Rect {
     v
 }
 
-/// Run the editor until the user quits.
-pub fn run(tui: &mut Tui, mut editor: Editor, worker: &Worker) -> Result<()> {
+/// Run the editor until the user quits; returns the final text.
+pub fn run(tui: &mut Tui, mut editor: Editor, worker: &Worker) -> Result<String> {
     loop {
         tui.draw(|f| editor.render(f))?;
         if event::poll(Duration::from_millis(50))?
             && let Event::Key(key) = event::read()?
-            && editor.handle_key(key, Instant::now())? == Action::Quit
         {
-            return Ok(());
+            match editor.handle_key(key, Instant::now())? {
+                Action::Quit => return Ok(editor.text()),
+                Action::Copy(text) => {
+                    editor.status = Some(match clipboard::copy(&text) {
+                        Ok(()) => format!(
+                            "Copied {} characters to the clipboard.",
+                            text.chars().count()
+                        ),
+                        Err(e) => format!("Copy failed: {e:#}"),
+                    });
+                }
+                Action::Continue => {}
+            }
         }
         if let Some(req) = editor.tick(Instant::now()) {
             worker.tx.send(req).context("check worker stopped")?;
@@ -1033,6 +1049,16 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "first!");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn ctrl_o_asks_to_copy_the_whole_text() {
+        let mut ed = Editor::new("line one\nline two", None);
+        let action = ed
+            .handle_key(key(KeyCode::Char('o'), true), Instant::now())
+            .unwrap();
+        assert_eq!(action, Action::Copy("line one\nline two".into()));
+        assert_eq!(ed.text(), "line one\nline two", "copying doesn't edit");
     }
 
     #[test]

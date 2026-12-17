@@ -30,7 +30,8 @@ suggestions (or none) for `1`–`9`, `s` or `i`; `Esc` stops the walk. Nothing i
 **Editor** (`edit`): `Ctrl-Space` fix the issue under the cursor (then `1`–`9`, `i` ignore rule) ·
 `Ctrl-g` fix all (single suggestions applied on their own, a popup for each issue with several or
 none: `1`–`9`, `s` skip, `i` ignore rule, `Esc` stop; every fix can be undone with `Ctrl-u`) ·
-`Ctrl-n`/`Ctrl-p` jump to the next/previous issue · `Ctrl-s` save (to a new `./grammar-….txt` when no file was given) · `Ctrl-q` quit (asks once if
+`Ctrl-n`/`Ctrl-p` jump to the next/previous issue · `Ctrl-o` copy the whole text to the clipboard ·
+`Ctrl-s` save (to a new `./grammar-….txt` when no file was given) · `Ctrl-q` quit (asks once if
 unsaved). Other keys edit text (emacs-style bindings from ratatui-textarea).
 
 ## Configuration
@@ -43,6 +44,7 @@ language = "auto"          # or en-US, fr, de-DE…
 level = "picky"            # optional
 mother_tongue = "fr"       # enables false-friend rules
 disabled_rules = ["WHITESPACE_RULE"]
+copy_on_quit = false       # don't copy the editor's text to the clipboard on quit (default: true)
 ```
 
 ## Notes
@@ -51,7 +53,8 @@ disabled_rules = ["WHITESPACE_RULE"]
   emoji or other astral characters is fixed at the right place.
 - In the editor every occurrence of a flagged word is underlined, not only the flagged one
   (ratatui-textarea can only highlight through a search pattern). The issue list is exact.
-- On X11/Wayland, `--clipboard` leaves a small background `grammar` serving the fixed text until
+- Quitting `grammar edit` copies its text to the clipboard, saved or not, unless `copy_on_quit = false`.
+- On X11/Wayland, `--clipboard`, `Ctrl-o` and copy on quit leave a small background `grammar` serving the text until
   something else is copied.
 
 ## Development

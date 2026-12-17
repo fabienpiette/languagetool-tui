@@ -9,6 +9,7 @@
 //! - [`config`]: `~/.config/grammar/config.toml` merged with CLI flags.
 
 pub mod api;
+pub mod clipboard;
 pub mod config;
 pub mod fixes;
 pub mod offsets;

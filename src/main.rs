@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use grammar::api::{CheckOptions, CheckResponse, Client};
+use grammar::clipboard;
 use grammar::config::{self, Config};
 use grammar::term::{self, Target};
 use grammar::ui::editor::{self, Editor};
@@ -63,7 +64,7 @@ fn main() -> Result<()> {
         Command::Check { file } => cmd_check(&cfg, &file),
         Command::Pipe { clipboard } => cmd_pipe(&cfg, clipboard),
         Command::Edit { file } => cmd_edit(&cfg, file),
-        Command::ClipServe => clip_serve(),
+        Command::ClipServe => clipboard::serve_stdin(),
     }
 }
 
@@ -130,14 +131,20 @@ fn cmd_edit(cfg: &Config, file: Option<PathBuf>) -> Result<()> {
     let mut tui = term::init(Target::Stdout)?;
     let result = editor::run(&mut tui, Editor::new(&text, file), &worker);
     term::restore()?;
-    result
+    let text = result?;
+    // Copy what was on screen, saved or not, so nothing typed is lost. Never an error exit.
+    if cfg.copy_on_quit && !text.is_empty() {
+        match clipboard::copy(&text) {
+            Ok(()) => eprintln!("Text copied to the clipboard."),
+            Err(e) => eprintln!("grammar: could not copy the text: {e:#}"),
+        }
+    }
+    Ok(())
 }
 
-fn cmd_pipe(cfg: &Config, clipboard: bool) -> Result<()> {
-    let text = if clipboard {
-        arboard::Clipboard::new()?
-            .get_text()
-            .context("reading the clipboard")?
+fn cmd_pipe(cfg: &Config, use_clipboard: bool) -> Result<()> {
+    let text = if use_clipboard {
+        clipboard::paste()?
     } else {
         let mut s = String::new();
         std::io::stdin()
@@ -147,16 +154,16 @@ fn cmd_pipe(cfg: &Config, clipboard: bool) -> Result<()> {
     };
     // Whatever happens below, the original text must come out (a filter that prints nothing
     // would wipe the buffer in `:%!grammar pipe`).
-    let output = match pipe_review(cfg, &text, clipboard) {
+    let output = match pipe_review(cfg, &text, use_clipboard) {
         Ok(out) => out,
         Err(e) => {
             eprintln!("grammar: {e:#}");
             text.clone()
         }
     };
-    if clipboard {
+    if use_clipboard {
         if output != text {
-            spawn_clip_server(&output)?;
+            clipboard::copy(&output)?;
             eprintln!("Fixed text copied to the clipboard.");
         }
     } else {
@@ -167,14 +174,14 @@ fn cmd_pipe(cfg: &Config, clipboard: bool) -> Result<()> {
     Ok(())
 }
 
-fn pipe_review(cfg: &Config, text: &str, clipboard: bool) -> Result<String> {
+fn pipe_review(cfg: &Config, text: &str, use_clipboard: bool) -> Result<String> {
     let check = check_text(cfg, text)?;
     if check.matches.is_empty() {
         return Ok(text.to_string());
     }
-    let title = if clipboard { "clipboard" } else { "stdin" };
+    let title = if use_clipboard { "clipboard" } else { "stdin" };
     // Draw on /dev/tty when stdout is the data stream; the clipboard mode can use stdout.
-    let target = if clipboard {
+    let target = if use_clipboard {
         Target::Stdout
     } else {
         Target::Tty
@@ -187,31 +194,18 @@ fn pipe_review(cfg: &Config, text: &str, clipboard: bool) -> Result<String> {
     )
 }
 
-/// X11/Wayland clipboards are served by the process that set them, so the text would vanish when
-/// `grammar` exits. Hand it to a detached copy of ourselves that serves it until replaced.
-fn spawn_clip_server(text: &str) -> Result<()> {
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new(std::env::current_exe()?)
-        .arg("__clip-serve")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .context("starting the clipboard helper")?;
-    child
-        .stdin
-        .take()
-        .expect("piped stdin")
-        .write_all(text.as_bytes())?;
-    Ok(())
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
 
-fn clip_serve() -> Result<()> {
-    use arboard::SetExtLinux;
-    let mut text = String::new();
-    std::io::stdin().read_to_string(&mut text)?;
-    arboard::Clipboard::new()?.set().wait().text(text)?;
-    Ok(())
+    #[test]
+    fn clipboard_helper_subcommand_exists() {
+        // clipboard::copy re-runs this binary with SERVE_ARG; the name in #[command] must match.
+        assert!(
+            Cli::command()
+                .find_subcommand(clipboard::SERVE_ARG)
+                .is_some()
+        );
+    }
 }
