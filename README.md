@@ -110,10 +110,12 @@ copy_on_quit = false       # don't copy the editor's text to the clipboard on qu
 - [LanguageTool HTTP API](https://languagetool.org/http-api/swagger-ui/), the API `grammar` calls
 - [Running a LanguageTool server](https://dev.languagetool.org/http-server)
 - `grammar --help` and `grammar <command> --help`
+- [Architecture](docs/ARCHITECTURE.md): how the code is organized, for contributors
 
 ## Contributing
 
-Issues and pull requests are welcome. `make` lists the targets; the usual ones:
+Issues and pull requests are welcome. Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for
+where things live. `make` lists the targets; the usual ones:
 
 ```sh
 make test           # unit + fake-server tests
