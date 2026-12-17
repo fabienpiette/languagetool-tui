@@ -30,7 +30,7 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
           rustup default "$RUST_VERSION"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # fmt-check, clippy -D warnings, tests. The real-server test is #[ignore]d, so no
       # LanguageTool server is needed here.
