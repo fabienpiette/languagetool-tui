@@ -15,6 +15,8 @@ pub struct FileConfig {
     pub level: Option<String>,
     pub mother_tongue: Option<String>,
     pub disabled_rules: Vec<String>,
+    /// Copy the editor's text to the clipboard on quit (default: true).
+    pub copy_on_quit: Option<bool>,
 }
 
 /// The effective settings after merging the file with CLI flags.
@@ -25,6 +27,7 @@ pub struct Config {
     pub level: Option<String>,
     pub mother_tongue: Option<String>,
     pub disabled_rules: Vec<String>,
+    pub copy_on_quit: bool,
 }
 
 pub fn config_path() -> Option<PathBuf> {
@@ -62,6 +65,7 @@ pub fn merge(
         level: level.or(file.level),
         mother_tongue: mother_tongue.or(file.mother_tongue),
         disabled_rules: file.disabled_rules,
+        copy_on_quit: file.copy_on_quit.unwrap_or(true),
     }
 }
 
@@ -83,6 +87,9 @@ mod tests {
         let d = merge(FileConfig::default(), None, None, None, None);
         assert_eq!(d.server, DEFAULT_SERVER);
         assert_eq!(d.language, "auto");
+        assert!(d.copy_on_quit, "copy on quit is on by default");
+        let off: FileConfig = toml::from_str("copy_on_quit = false").unwrap();
+        assert!(!merge(off, None, None, None, None).copy_on_quit);
     }
 
     #[test]

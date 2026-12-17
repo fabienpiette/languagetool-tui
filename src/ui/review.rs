@@ -33,6 +33,33 @@ pub struct ReviewState {
     pub current: usize,
     /// Set after `q` with accepted fixes: the next `q` discards them.
     pub confirm_quit: bool,
+    /// The Ctrl-g "fix all" walk, while it runs and once it has finished (for its summary).
+    pub walk: Option<Walk>,
+}
+
+/// Ctrl-g: go through the pending issues in text order, accept the ones with a single
+/// suggestion, and stop on each one that needs a choice.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Walk {
+    /// Match indices sorted by offset.
+    order: Vec<usize>,
+    /// Position in `order` of the issue being handled.
+    pos: usize,
+    pub auto: usize,
+    pub chosen: usize,
+    pub skipped: usize,
+    pub done: bool,
+}
+
+impl Walk {
+    pub fn summary(&self) -> String {
+        format!(
+            "Fixed {} ({} automatically), skipped {}.",
+            self.auto + self.chosen,
+            self.auto,
+            self.skipped
+        )
+    }
 }
 
 impl ReviewState {
@@ -45,6 +72,7 @@ impl ReviewState {
             decisions,
             current: 0,
             confirm_quit: false,
+            walk: None,
         }
     }
 
@@ -71,15 +99,106 @@ impl ReviewState {
         }
     }
 
+    /// Start the Ctrl-g walk from the first issue in the text.
+    pub fn start_walk(&mut self) {
+        let mut order: Vec<usize> = (0..self.check.matches.len()).collect();
+        order.sort_by_key(|&i| self.check.matches[i].offset);
+        self.walk = Some(Walk {
+            order,
+            ..Walk::default()
+        });
+        self.walk_step();
+    }
+
+    /// Accept single-suggestion issues from the walk's position on, and stop on the first
+    /// pending issue with zero or several suggestions (it becomes `current`), or at the end.
+    fn walk_step(&mut self) {
+        let Some(walk) = self.walk.as_mut() else {
+            return;
+        };
+        while let Some(&i) = walk.order.get(walk.pos) {
+            if self.decisions[i] != Decision::Pending {
+                walk.pos += 1;
+                continue;
+            }
+            if self.check.matches[i].replacements.len() == 1 {
+                self.decisions[i] = Decision::Accept(0);
+                walk.auto += 1;
+                walk.pos += 1;
+                continue;
+            }
+            self.current = i;
+            return;
+        }
+        walk.done = true;
+    }
+
+    fn walking(&self) -> bool {
+        self.walk.as_ref().is_some_and(|w| !w.done)
+    }
+
+    /// Keys while the walk waits on an issue. Returns `None` when the key isn't the walk's.
+    fn walk_key(&mut self, code: KeyCode) -> Option<()> {
+        let i = self.current;
+        match code {
+            KeyCode::Char(c @ '1'..='9') => {
+                let r = c as usize - '1' as usize;
+                if r < self.check.matches[i].replacements.len() {
+                    self.decisions[i] = Decision::Accept(r);
+                    self.walk.as_mut()?.chosen += 1;
+                    self.walk.as_mut()?.pos += 1;
+                    self.walk_step();
+                }
+            }
+            KeyCode::Char('s') | KeyCode::Char(' ') => {
+                self.decisions[i] = Decision::Skip;
+                self.walk.as_mut()?.skipped += 1;
+                self.walk.as_mut()?.pos += 1;
+                self.walk_step();
+            }
+            KeyCode::Char('i') => {
+                fixes::ignore_rule(&self.check.matches, &mut self.decisions, i);
+                self.walk.as_mut()?.skipped += 1;
+                self.walk.as_mut()?.pos += 1;
+                self.walk_step();
+            }
+            KeyCode::Esc => self.walk = None,
+            // q, w and Ctrl-c keep their meaning; anything else is ignored so a stray key
+            // doesn't move away from the issue the walk is waiting on.
+            KeyCode::Char('q') | KeyCode::Char('w') | KeyCode::Enter => return None,
+            _ => {}
+        }
+        Some(())
+    }
+
     /// Apply one key press. Returns `Some` when the review is over.
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<Outcome> {
         if key.kind != KeyEventKind::Press {
             return None;
         }
-        let quitting = std::mem::take(&mut self.confirm_quit);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let n = self.check.matches.len();
+        if ctrl && key.code == KeyCode::Char('g') && n > 0 {
+            self.confirm_quit = false;
+            self.start_walk();
+            return None;
+        }
+        // While the walk waits on an issue, every key is the walk's (Ctrl-n would otherwise move
+        // `current` away from it), except Ctrl-c, which still cancels the review.
+        if self.walking()
+            && !(ctrl && key.code == KeyCode::Char('c'))
+            && (ctrl || self.walk_key(key.code).is_some())
+        {
+            self.confirm_quit = false;
+            return None;
+        }
+        // A finished walk only lingers for its summary.
+        if self.walk.as_ref().is_some_and(|w| w.done) {
+            self.walk = None;
+        }
+        let quitting = std::mem::take(&mut self.confirm_quit);
         match key.code {
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            KeyCode::Char('c') if ctrl => {
                 return Some(Outcome::Cancel);
             }
             KeyCode::Char('q') | KeyCode::Esc => {
@@ -202,23 +321,28 @@ impl ReviewState {
             );
         }
 
-        let keys: &[(&str, &str)] = if self.confirm_quit {
-            &[
+        let line = if self.confirm_quit {
+            widgets::keys_line(&[
                 ("q", "discard accepted fixes and quit"),
                 ("any key", "keep reviewing"),
-            ]
+            ])
+        } else if let Some(w) = self.walk.as_ref().filter(|w| !w.done) {
+            widgets::walk_footer(w.pos + 1, w.order.len())
+        } else if let Some(w) = self.walk.as_ref() {
+            widgets::summary_footer(&w.summary(), &[("w", "apply"), ("q", "quit")])
         } else {
-            &[
+            widgets::keys_line(&[
                 ("1-9", "accept"),
                 ("s", "skip"),
                 ("i", "ignore rule"),
                 ("u", "undo"),
                 ("n/p", "next/prev"),
+                ("^g", "fix all"),
                 ("w", "apply"),
                 ("q", "quit"),
-            ]
+            ])
         };
-        frame.render_widget(widgets::keys_line(keys), footer);
+        frame.render_widget(line, footer);
     }
 }
 
@@ -307,6 +431,147 @@ mod tests {
         press(&mut s, KeyCode::Char('5'));
         assert_eq!(s.decisions[0], Decision::Pending);
         assert_eq!(s.current, 0);
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    /// Keep only the suggestion `value` for match `i`.
+    fn only(s: &mut ReviewState, i: usize, value: &str) {
+        s.check.matches[i].replacements.retain(|r| r.value == value);
+        assert_eq!(s.check.matches[i].replacements.len(), 1);
+    }
+
+    #[test]
+    fn walk_accepts_single_suggestions_and_stops_on_choices() {
+        let mut s = state();
+        only(&mut s, 0, "This");
+        only(&mut s, 1, "test");
+        s.handle_key(ctrl('g'));
+        assert_eq!(s.decisions[..2], [Decision::Accept(0), Decision::Accept(0)]);
+        assert_eq!(s.current, 2, "waits on 'go' (goes/went)");
+        assert!(s.walking());
+        let k = rep_index(&s, 2, "went");
+        press(&mut s, KeyCode::Char(k));
+        let w = s.walk.as_ref().unwrap();
+        assert!(w.done);
+        assert_eq!(w.summary(), "Fixed 3 (2 automatically), skipped 0.");
+        assert_eq!(
+            s.result(),
+            "😀 This is a test. He went to school yesterday."
+        );
+    }
+
+    #[test]
+    fn walk_goes_forward_only() {
+        let mut s = state();
+        s.handle_key(ctrl('g'));
+        assert_eq!(s.current, 0);
+        press(&mut s, KeyCode::Char('s'));
+        assert_eq!(s.current, 1);
+        press(&mut s, KeyCode::Char('s'));
+        assert_eq!(s.current, 2);
+        press(&mut s, KeyCode::Char('1'));
+        // advance() would wrap to the start; the walk ends instead.
+        assert!(s.walk.as_ref().unwrap().done);
+        assert_eq!(
+            s.decisions,
+            [Decision::Skip, Decision::Skip, Decision::Accept(0)]
+        );
+    }
+
+    #[test]
+    fn walk_stops_on_issue_without_suggestion() {
+        let mut s = state();
+        only(&mut s, 0, "This");
+        s.check.matches[1].replacements.clear();
+        s.handle_key(ctrl('g'));
+        assert_eq!(s.current, 1);
+        press(&mut s, KeyCode::Char('1'));
+        assert_eq!(s.decisions[1], Decision::Pending, "nothing to choose");
+        assert_eq!(s.current, 1);
+        press(&mut s, KeyCode::Char('s'));
+        assert_eq!(s.current, 2);
+        assert_eq!(s.walk.as_ref().unwrap().skipped, 1);
+    }
+
+    #[test]
+    fn walk_ignore_rule_skips_later_matches_of_that_rule() {
+        let mut s = state();
+        s.handle_key(ctrl('g'));
+        press(&mut s, KeyCode::Char('i'));
+        // Ths and tset share MORFOLOGIK_RULE_EN_US.
+        assert_eq!(
+            s.decisions[..2],
+            [Decision::IgnoreRule, Decision::IgnoreRule]
+        );
+        assert_eq!(s.current, 2);
+    }
+
+    #[test]
+    fn walk_ignores_stray_keys_and_esc_stops_it() {
+        let mut s = state();
+        only(&mut s, 0, "This");
+        s.handle_key(ctrl('g'));
+        assert_eq!(s.current, 1);
+        press(&mut s, KeyCode::Char('n'));
+        assert_eq!(s.current, 1, "n doesn't leave the issue the walk waits on");
+        press(&mut s, KeyCode::Esc);
+        assert!(s.walk.is_none());
+        assert_eq!(
+            s.decisions[0],
+            Decision::Accept(0),
+            "fixes already accepted stay"
+        );
+        press(&mut s, KeyCode::Char('n'));
+        assert_eq!(s.current, 2, "normal keys work again");
+    }
+
+    #[test]
+    fn walk_ignores_ctrl_navigation() {
+        let mut s = state();
+        s.handle_key(ctrl('g'));
+        assert_eq!(s.current, 0);
+        s.handle_key(ctrl('n'));
+        assert_eq!(
+            s.current, 0,
+            "Ctrl-n must not move away from the walk's issue"
+        );
+        press(&mut s, KeyCode::Char('s'));
+        assert_eq!(
+            s.decisions[0],
+            Decision::Skip,
+            "s skips the issue the walk showed"
+        );
+        assert_eq!(s.current, 1);
+        assert_eq!(
+            s.handle_key(ctrl('c')),
+            Some(Outcome::Cancel),
+            "Ctrl-c still cancels"
+        );
+    }
+
+    #[test]
+    fn walk_renders_its_footer_and_summary() {
+        let mut s = state();
+        s.handle_key(ctrl('g'));
+        let mut term = Terminal::new(TestBackend::new(90, 14)).unwrap();
+        let screen = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect()
+        };
+        term.draw(|f| s.render(f)).unwrap();
+        assert!(screen(&term).contains("Fix all 1/3"), "{}", screen(&term));
+        for _ in 0..3 {
+            press(&mut s, KeyCode::Char('s'));
+        }
+        term.draw(|f| s.render(f)).unwrap();
+        assert!(screen(&term).contains("Fixed 0 (0 automatically), skipped 3."));
     }
 
     #[test]
