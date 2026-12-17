@@ -12,10 +12,13 @@ You need a LanguageTool server ([how to run one](https://dev.languagetool.org/ht
 expects it at `http://localhost:8081/v2` unless told otherwise. Then, on Linux x86_64:
 
 ```sh
+mkdir -p ~/.local/bin
 curl -fsSL -o ~/.local/bin/grammar https://github.com/fabienpiette/languagetool-tui/releases/latest/download/grammar-x86_64-unknown-linux-musl
 chmod +x ~/.local/bin/grammar
-grammar --server http://localhost:8081/v2 edit notes.md
+~/.local/bin/grammar --server http://localhost:8081/v2 edit notes.md
 ```
+
+With `~/.local/bin` on your `PATH`, plain `grammar` works too.
 
 ## Features
 
