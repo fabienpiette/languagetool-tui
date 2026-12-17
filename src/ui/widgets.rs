@@ -169,6 +169,29 @@ pub fn keys_line(keys: &[(&str, &str)]) -> Line<'static> {
     Line::from(spans)
 }
 
+/// Footer while the Ctrl-g walk waits on issue `pos` of `total`.
+pub fn walk_footer(pos: usize, total: usize) -> Line<'static> {
+    let mut line = keys_line(&[
+        ("1-9", "choose"),
+        ("s", "skip"),
+        ("i", "ignore rule"),
+        ("Esc", "stop"),
+    ]);
+    line.spans.insert(
+        0,
+        Span::styled(format!("Fix all {pos}/{total} · "), ACCEPTED),
+    );
+    line
+}
+
+/// Footer showing a finished walk's summary followed by the keys that still apply.
+pub fn summary_footer(summary: &str, keys: &[(&str, &str)]) -> Line<'static> {
+    let mut line = keys_line(keys);
+    line.spans
+        .insert(0, Span::styled(format!("{summary} · "), ACCEPTED));
+    line
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

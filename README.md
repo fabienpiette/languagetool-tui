@@ -23,7 +23,9 @@ Global options: `--server URL` (or `LT_SERVER`), `-l/--language CODE` (default `
 
 **Review** (`check`, `pipe`): `1`–`9` accept a suggestion · `s`/Space skip · `i` ignore the rule ·
 `u` undo · `n`/`p` (or arrows, `j`/`k`) next/previous · `w`/Enter apply · `q`/Esc quit (asks once
-if fixes were accepted).
+if fixes were accepted). `Ctrl-g` fixes all: it goes through the issues from the first one,
+accepts every issue with a single suggestion on its own, and stops on each issue with several
+suggestions (or none) for `1`–`9`, `s` or `i`; `Esc` stops the walk. Nothing is written before `w`.
 
 **Editor** (`edit`): `Ctrl-Space` fix the issue under the cursor (then `1`–`9`, `i` ignore rule) ·
 `Ctrl-n`/`Ctrl-p` jump to the next/previous issue · `Ctrl-s` save · `Ctrl-q` quit (asks once if
