@@ -7,6 +7,7 @@
 //! - [`worker`]: background thread that runs checks so the UI never blocks.
 //! - [`term`]: terminal setup/teardown (stdout or `/dev/tty`), panic-safe.
 //! - [`config`]: `~/.config/grammar/config.toml` merged with CLI flags.
+//! - [`update`]: `grammar update`, replacing the binary with the latest GitHub release.
 
 pub mod api;
 pub mod clipboard;
@@ -15,4 +16,5 @@ pub mod fixes;
 pub mod offsets;
 pub mod term;
 pub mod ui;
+pub mod update;
 pub mod worker;

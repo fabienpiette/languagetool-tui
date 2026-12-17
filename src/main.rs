@@ -45,6 +45,12 @@ enum Command {
     },
     /// Edit text with live checking
     Edit { file: Option<PathBuf> },
+    /// Replace this binary with the latest GitHub release
+    Update {
+        /// Only say whether a newer release exists
+        #[arg(long)]
+        check: bool,
+    },
     /// Internal: serve stdin on the clipboard until something else replaces it
     #[command(name = "__clip-serve", hide = true)]
     ClipServe,
@@ -52,6 +58,12 @@ enum Command {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    // Before the config is read: a broken config file must not stop an update.
+    match cli.command {
+        Command::Update { check } => return grammar::update::run(check),
+        Command::ClipServe => return clipboard::serve_stdin(),
+        _ => {}
+    }
     let file_cfg = config::load_file(config::config_path())?;
     let cfg = config::merge(
         file_cfg,
@@ -64,7 +76,7 @@ fn main() -> Result<()> {
         Command::Check { file } => cmd_check(&cfg, &file),
         Command::Pipe { clipboard } => cmd_pipe(&cfg, clipboard),
         Command::Edit { file } => cmd_edit(&cfg, file),
-        Command::ClipServe => clipboard::serve_stdin(),
+        Command::Update { .. } | Command::ClipServe => unreachable!("handled above"),
     }
 }
 
