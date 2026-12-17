@@ -22,10 +22,13 @@ jobs:
         id: rust
         run: echo "version=$(awk '$1 == "rust" { print $2 }' .tool-versions)" >> "$GITHUB_OUTPUT"
 
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ steps.rust.outputs.version }}
-          components: clippy, rustfmt
+      # Plain rustup (preinstalled on the runner) rather than an unpinned third-party action.
+      - name: Install Rust
+        env:
+          RUST_VERSION: ${{ steps.rust.outputs.version }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
 
       - uses: Swatinem/rust-cache@v2
 
