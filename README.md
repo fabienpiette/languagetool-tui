@@ -30,7 +30,8 @@ With `~/.local/bin` on your `PATH`, plain `grammar` works too.
   (except `grammar update`, which asks GitHub for the latest release).
 - **Emoji-safe:** LanguageTool reports positions in UTF-16 code units; `grammar` converts them, so text
   with emoji or other astral characters is fixed at the right place.
-- **Updates itself:** `grammar update` installs the latest release after checking its SHA-256.
+- **Updates itself:** `grammar update` installs the latest release after checking its minisign
+  signature against the key built into `grammar`.
 
 ## Install
 
@@ -68,7 +69,7 @@ grammar update --check             # is there a newer release?
 | `grammar pipe` | Read stdin, review, print the fixed text to stdout. Draws on `/dev/tty`, so it works as a filter: `:%!grammar pipe` in vim. Quitting prints the text unchanged. Clean text is printed straight back without opening the UI. |
 | `grammar pipe --clipboard` | Same, from and back to the clipboard. |
 | `grammar edit [FILE]` | Live editor: the text is re-checked 800 ms after you stop typing. Without FILE, the first save creates `grammar-YYYY-MM-DD-HHMM.txt` in the current folder. Quitting copies the text to the clipboard, saved or not, unless `copy_on_quit = false`. |
-| `grammar update` | Replace the `grammar` binary with the latest [release](https://github.com/fabienpiette/languagetool-tui/releases), after checking its SHA-256. `--check` only says whether there is one. Linux x86_64 only. |
+| `grammar update` | Replace the `grammar` binary with the latest [release](https://github.com/fabienpiette/languagetool-tui/releases), after checking its minisign signature (a tampered or older binary is refused). `--check` only says whether there is one. Linux x86_64 only. |
 
 Global options: `--server URL` (or `LT_SERVER`), `-l/--language CODE` (default `auto`),
 `--level picky`, `--mother-tongue CODE`. All of them: `grammar --help`.

@@ -1,9 +1,11 @@
 //! `grammar update`: replace the running binary with the latest GitHub release.
 //!
-//! The release workflow (.github/workflows/release.yml) publishes `grammar-<target>` and
-//! `grammar-<target>.sha256` for every tag vX.Y.Z. The binary is checked against the checksum,
-//! written next to the current one and renamed over it, so a failed download never leaves a
-//! broken `grammar` behind.
+//! The release workflow (.github/workflows/release.yml) publishes `grammar-<target>` and its
+//! minisign signature `grammar-<target>.minisig` for every tag vX.Y.Z. The signature is checked
+//! against the public key compiled into this binary (`minisign.pub`), and its trusted comment
+//! must name exactly that tag and file, so neither a tampered binary nor an older signed one can
+//! be installed. The binary is then written next to the current one and renamed over it, so a
+//! failed download never leaves a broken `grammar` behind.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -11,11 +13,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 const LATEST_RELEASE: &str =
     "https://api.github.com/repos/fabienpiette/languagetool-tui/releases/latest";
+
+/// The public half of the key the release workflow signs with.
+const PUBLIC_KEY: &str = include_str!("../minisign.pub");
 
 /// The release asset this build can run, or `None` on a platform no release is built for.
 pub fn asset_name() -> Option<&'static str> {
@@ -56,8 +61,9 @@ pub enum Plan {
     },
     Newer {
         latest: String,
+        tag: String,
         binary_url: String,
-        sha_url: String,
+        sig_url: String,
     },
 }
 
@@ -80,24 +86,31 @@ pub fn plan(current: &str, release: &Release, asset: &str) -> Result<Plan> {
     };
     Ok(Plan::Newer {
         latest: latest_str,
+        tag: release.tag_name.clone(),
         binary_url: url(asset)?,
-        sha_url: url(&format!("{asset}.sha256"))?,
+        sig_url: url(&format!("{asset}.minisig"))?,
     })
 }
 
-/// Check `bytes` against a `sha256sum` line (`<hex>  <name>`).
-pub fn verify(bytes: &[u8], sha_file: &str) -> Result<()> {
-    let expected = sha_file
-        .split_whitespace()
-        .next()
-        .context("empty checksum file")?
-        .to_ascii_lowercase();
-    let actual: String = Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if actual != expected {
-        bail!("checksum mismatch: expected {expected}, got {actual}");
+/// Check that `sig` (a `.minisig` file) is a valid signature of `bytes` by `public_key`, and that
+/// its trusted comment is `grammar <tag> <asset>`, as the release workflow writes it.
+pub fn verify_signature(
+    public_key: &str,
+    bytes: &[u8],
+    sig: &str,
+    tag: &str,
+    asset: &str,
+) -> Result<()> {
+    let key = PublicKey::decode(public_key).context("bad public key")?;
+    let sig = Signature::decode(sig).context("bad signature file")?;
+    key.verify(bytes, &sig, false)
+        .context("the signature does not match: the download may have been tampered with")?;
+    let expected = format!("grammar {tag} {asset}");
+    if sig.trusted_comment() != expected {
+        bail!(
+            "the signature is for \"{}\", not \"{expected}\"",
+            sig.trusted_comment()
+        );
     }
     Ok(())
 }
@@ -152,16 +165,17 @@ pub fn run(check_only: bool) -> Result<()> {
         .context("asking GitHub for the latest release")?
         .json()
         .context("reading the latest release")?;
-    let (latest, binary_url, sha_url) = match plan(current, &release, asset)? {
+    let (latest, tag, binary_url, sig_url) = match plan(current, &release, asset)? {
         Plan::UpToDate { latest } => {
             println!("grammar {current} is up to date (latest release: {latest}).");
             return Ok(());
         }
         Plan::Newer {
             latest,
+            tag,
             binary_url,
-            sha_url,
-        } => (latest, binary_url, sha_url),
+            sig_url,
+        } => (latest, tag, binary_url, sig_url),
     };
     if check_only {
         println!("grammar {latest} is available (you have {current}). Run `grammar update`.");
@@ -179,8 +193,8 @@ pub fn run(check_only: bool) -> Result<()> {
             .to_vec())
     };
     let bytes = get(&binary_url)?;
-    let sha = String::from_utf8(get(&sha_url)?).context("checksum file is not text")?;
-    verify(&bytes, &sha)?;
+    let sig = String::from_utf8(get(&sig_url)?).context("signature file is not text")?;
+    verify_signature(PUBLIC_KEY, &bytes, &sig, &tag, asset)?;
     replace_exe(&exe, &bytes)?;
     println!("Updated {} from {current} to {latest}.", exe.display());
     Ok(())
@@ -204,7 +218,7 @@ mod tests {
     }
 
     const A: &str = "grammar-x86_64-unknown-linux-musl";
-    const BOTH: &[&str] = &[A, "grammar-x86_64-unknown-linux-musl.sha256"];
+    const BOTH: &[&str] = &[A, "grammar-x86_64-unknown-linux-musl.minisig"];
 
     #[test]
     fn versions_compare_as_numbers() {
@@ -223,8 +237,9 @@ mod tests {
             p,
             Plan::Newer {
                 latest: "0.10.0".into(),
+                tag: "v0.10.0".into(),
                 binary_url: format!("https://dl/{A}"),
-                sha_url: format!("https://dl/{A}.sha256"),
+                sig_url: format!("https://dl/{A}.minisig"),
             }
         );
         let same = plan("0.10.0", &release("v0.10.0", BOTH), A).unwrap();
@@ -244,18 +259,55 @@ mod tests {
     }
 
     #[test]
-    fn plan_refuses_a_release_without_binary_or_checksum() {
+    fn plan_refuses_a_release_without_binary_or_signature() {
         assert!(plan("0.1.0", &release("v0.2.0", &[A]), A).is_err());
         assert!(plan("0.1.0", &release("v0.2.0", &[]), A).is_err());
     }
 
     #[test]
-    fn verify_accepts_the_matching_sha256sum_line_only() {
-        // sha256("hello")
-        let line = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  grammar-x\n";
-        verify(b"hello", line).unwrap();
-        assert!(verify(b"hellO", line).is_err());
-        assert!(verify(b"hello", "").is_err());
+    fn plan_refuses_a_release_signed_the_old_way() {
+        // v0.2.0 and earlier published a .sha256 and no signature.
+        let old = release("v0.2.0", &[A, "grammar-x86_64-unknown-linux-musl.sha256"]);
+        let err = plan("0.1.0", &old, A).unwrap_err().to_string();
+        assert!(err.contains(".minisig"), "{err}");
+    }
+
+    /// Made by the release workflow's command with the real key (`minisign.pub`): the bytes
+    /// `fake binary\n`, signed for v0.2.1.
+    const SIGNED: &[u8] = b"fake binary\n";
+    const SIG: &str = "untrusted comment: signature from minisign secret key
+RUQl2wl+QCPTHCRxswviJn85Sc/voxWui5kh0+pT9k9WzQ3sGL6LLE2fwIWj8NJBjk5y3RYsPK4B3qIlJDTVtkr5rp5YxOcZMww=
+trusted comment: grammar v0.2.1 grammar-x86_64-unknown-linux-musl
+W2IcDOuHPWQSEo0hGcu4ROVV5llUPK4zwQTpRf7BPDNJbLZozJFFF/unHIr87YF/087ZmJdBsZqjqiyeWUDzAA==
+";
+
+    #[test]
+    fn signature_of_the_release_key_verifies() {
+        verify_signature(PUBLIC_KEY, SIGNED, SIG, "v0.2.1", A).unwrap();
+    }
+
+    #[test]
+    fn signature_rejects_tampered_bytes() {
+        let err = verify_signature(PUBLIC_KEY, b"fake binarY\n", SIG, "v0.2.1", A).unwrap_err();
+        assert!(err.to_string().contains("does not match"), "{err:#}");
+    }
+
+    #[test]
+    fn signature_rejects_an_older_binary_served_as_a_newer_release() {
+        let err = verify_signature(PUBLIC_KEY, SIGNED, SIG, "v0.3.0", A).unwrap_err();
+        assert!(err.to_string().contains("not \"grammar v0.3.0"), "{err:#}");
+        assert!(verify_signature(PUBLIC_KEY, SIGNED, SIG, "v0.2.1", "grammar-other").is_err());
+    }
+
+    #[test]
+    fn signature_rejects_another_key_and_garbage() {
+        // A valid key that did not sign SIG.
+        let other = "untrusted comment: minisign public key\nRWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3\n";
+        assert!(verify_signature(other, SIGNED, SIG, "v0.2.1", A).is_err());
+        assert!(verify_signature(PUBLIC_KEY, SIGNED, "not a signature", "v0.2.1", A).is_err());
+        // The comment is signed too: editing it breaks the signature.
+        let edited = SIG.replace("v0.2.1", "v0.3.0");
+        assert!(verify_signature(PUBLIC_KEY, SIGNED, &edited, "v0.3.0", A).is_err());
     }
 
     #[test]
