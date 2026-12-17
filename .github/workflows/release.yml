@@ -1,0 +1,82 @@
+name: Release
+
+# A tag vX.Y.Z builds a static Linux binary and publishes it, with its SHA-256, as a GitHub
+# release; `grammar update` downloads it from there. A pull request that changes this file runs
+# the build only, so the workflow is tested before a tag needs it.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [.github/workflows/release.yml]
+
+permissions:
+  contents: read
+
+env:
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the Rust version from .tool-versions
+        id: rust
+        run: echo "version=$(awk '$1 == "rust" { print $2 }' .tool-versions)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+          targets: ${{ env.TARGET }}
+
+      - name: Check that the tag matches the version in Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+
+      # aws-lc (rustls' crypto) compiles C code: cc-rs needs a musl compiler, which Ubuntu's
+      # musl-tools installs as musl-gcc rather than x86_64-linux-musl-gcc.
+      - name: Install the musl C compiler
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+
+      - name: Build
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: cargo build --release --locked --target "$TARGET"
+
+      - name: Package the binary and its checksum
+        run: |
+          mkdir dist
+          cp "target/$TARGET/release/grammar" "dist/grammar-$TARGET"
+          cd dist
+          ./"grammar-$TARGET" --help > /dev/null
+          sha256sum "grammar-$TARGET" > "grammar-$TARGET.sha256"
+          cat "grammar-$TARGET.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
