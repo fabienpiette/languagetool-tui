@@ -20,3 +20,6 @@ reqwest = { version = "0.13", features = ["blocking", "json", "form"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.9"
+
+[profile.release]
+strip = true   # the release binary drops its symbols: 13 MB -> 10 MB (musl build)

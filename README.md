@@ -7,6 +7,10 @@ A terminal UI for a [LanguageTool](https://languagetool.org) server, built with
 make install        # installs grammar into ~/.local/bin (PREFIX=... to change)
 ```
 
+Or take the static Linux x86_64 binary, `grammar-x86_64-unknown-linux-musl`, from the
+[releases](https://github.com/fabienpiette/languagetool-tui/releases). Pushing a tag `vX.Y.Z` that
+matches the version in `Cargo.toml` publishes a new release.
+
 ## Usage
 
 | Command | What it does |
