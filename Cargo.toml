@@ -1,6 +1,6 @@
 [package]
 name = "grammar"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 description = "Terminal UI for a LanguageTool server: review a file, filter stdin, or edit with live checking"
 repository = "https://github.com/fabienpiette/languagetool-tui"
@@ -13,13 +13,13 @@ arboard = "3.7"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 clap = { version = "4", features = ["derive", "env"] }
 directories = "6"
+minisign-verify = "0.3.2"
 ratatui = "0.30"
 ratatui-textarea = { version = "0.9", features = ["search"] }
 regex = "1"
 reqwest = { version = "0.13", features = ["blocking", "json", "form"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.11.3"
 toml = "0.9"
 
 [profile.release]

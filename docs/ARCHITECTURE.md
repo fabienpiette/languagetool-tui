@@ -121,7 +121,8 @@ process that set it, so `copy` hands the text to a detached `grammar __clip-serv
 ### `src/update.rs`
 
 `grammar update`: asks the GitHub API for the latest release, compares versions (`plan`), downloads
-the binary and its `.sha256`, checks it (`verify`) and renames it over the running binary
+the binary and its `.minisig`, checks the signature against `minisign.pub` (compiled in) and that its
+trusted comment names this tag and file (`verify_signature`), then renames it over the running binary
 (`replace_exe`). The releases come from `.github/workflows/release.yml`, which builds a static
 `x86_64-unknown-linux-musl` binary for each tag `vX.Y.Z` and signs it with minisign; the public key
 is `minisign.pub` at the root of the repository.
