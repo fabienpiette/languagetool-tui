@@ -68,3 +68,7 @@ make ci             # fmt-check, clippy -D warnings, tests
 make run-check FILE=notes.md
 make run-edit [FILE=notes.md]
 ```
+
+## License
+
+[MIT](LICENSE)
