@@ -9,6 +9,7 @@ rust-version = "1.100"
 [dependencies]
 anyhow = "1"
 arboard = "3.7"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 clap = { version = "4", features = ["derive", "env"] }
 directories = "6"
 ratatui = "0.30"

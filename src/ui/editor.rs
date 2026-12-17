@@ -6,7 +6,9 @@
 //! applied only from a fresh result, because its offsets point into exactly the current text.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -441,14 +443,27 @@ impl<'a> Editor<'a> {
         }
     }
 
+    /// Save to the file being edited, or, when `grammar edit` was started without one, to a new
+    /// `grammar-YYYY-MM-DD-HHMM.txt` in the current folder (which later saves keep using).
     pub fn save(&mut self) -> Result<()> {
-        let Some(path) = &self.path else {
-            self.status = Some("No file: start with `grammar edit FILE` to save.".into());
-            return Ok(());
-        };
-        std::fs::write(path, self.text()).with_context(|| format!("writing {}", path.display()))?;
+        self.save_in(Path::new("."))
+    }
+
+    fn save_in(&mut self, dir: &Path) -> Result<()> {
+        if let Some(path) = &self.path {
+            std::fs::write(path, self.text())
+                .with_context(|| format!("writing {}", path.display()))?;
+            self.status = Some(format!("Saved {}.", path.display()));
+        } else {
+            let stem = format!("grammar-{}", chrono::Local::now().format("%Y-%m-%d-%H%M"));
+            let (path, mut file) = create_unique(dir, &stem, "txt")
+                .with_context(|| format!("creating a file in {}", dir.display()))?;
+            file.write_all(self.text().as_bytes())
+                .with_context(|| format!("writing {}", path.display()))?;
+            self.status = Some(format!("Saved {} (new file).", path.display()));
+            self.path = Some(path);
+        }
         self.dirty = false;
-        self.status = Some(format!("Saved {}.", path.display()));
         Ok(())
     }
 
@@ -631,6 +646,28 @@ impl<'a> Editor<'a> {
         };
         frame.render_widget(line, footer);
     }
+}
+
+/// Create `dir/stem.ext`, or `dir/stem-2.ext`, `-3`… when taken. `create_new` makes the
+/// check and the creation one step, so an existing file is never truncated.
+pub fn create_unique(dir: &Path, stem: &str, ext: &str) -> std::io::Result<(PathBuf, File)> {
+    for n in 1..=999 {
+        let name = if n == 1 {
+            format!("{stem}.{ext}")
+        } else {
+            format!("{stem}-{n}.{ext}")
+        };
+        let path = dir.join(name);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        format!("{stem}.{ext} to {stem}-999.{ext} all exist"),
+    ))
 }
 
 fn row_col_of(text: &str, m: &Match) -> (usize, usize) {
@@ -950,6 +987,52 @@ mod tests {
         ed.handle_key(key(KeyCode::Char('g'), true), t0).unwrap();
         ed.handle_key(key(KeyCode::Char('x'), false), t0).unwrap();
         assert_eq!(ed.text(), TEXT, "typing is ignored during a walk");
+    }
+
+    /// A fresh, empty directory under the system temp dir.
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("grammar-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn create_unique_never_truncates_an_existing_file() {
+        let d = temp_dir("unique");
+        let (p1, _) = create_unique(&d, "grammar-x", "txt").unwrap();
+        assert_eq!(p1, d.join("grammar-x.txt"));
+        std::fs::write(&p1, "keep").unwrap();
+        let (p2, _) = create_unique(&d, "grammar-x", "txt").unwrap();
+        assert_eq!(p2, d.join("grammar-x-2.txt"));
+        assert_eq!(std::fs::read_to_string(&p1).unwrap(), "keep");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn save_without_file_creates_one_and_keeps_using_it() {
+        let d = temp_dir("save");
+        let mut ed = Editor::new("first", None);
+        ed.save_in(&d).unwrap();
+        let path = ed.path.clone().expect("a file was created");
+        assert_eq!(path.parent(), Some(d.as_path()));
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("grammar-") && name.ends_with(".txt"),
+            "{name}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first");
+        assert!(ed.status.as_deref().unwrap().ends_with("(new file)."));
+        assert!(!ed.dirty);
+
+        let t0 = Instant::now();
+        ed.handle_key(key(KeyCode::End, false), t0).unwrap();
+        ed.handle_key(key(KeyCode::Char('!'), false), t0).unwrap();
+        ed.save_in(&d).unwrap();
+        assert_eq!(ed.path.as_ref(), Some(&path), "same file");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first!");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

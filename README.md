@@ -14,7 +14,7 @@ make install        # installs grammar into ~/.local/bin (PREFIX=... to change)
 | `grammar check FILE` | Review the issues one by one, then write the accepted fixes back. The original is kept as `FILE.bak`. |
 | `grammar pipe` | Read stdin, review, print the fixed text to stdout. Draws on `/dev/tty`, so it works as a filter: `:%!grammar pipe` in vim. Quitting prints the text unchanged. Clean text is printed straight back without opening the UI. |
 | `grammar pipe --clipboard` | Same, from and back to the clipboard. |
-| `grammar edit [FILE]` | Live editor: the text is re-checked 800 ms after you stop typing. |
+| `grammar edit [FILE]` | Live editor: the text is re-checked 800 ms after you stop typing. Without FILE, the first save creates `grammar-YYYY-MM-DD-HHMM.txt` in the current folder. |
 
 Global options: `--server URL` (or `LT_SERVER`), `-l/--language CODE` (default `auto`),
 `--level picky`, `--mother-tongue CODE`.
@@ -30,7 +30,7 @@ suggestions (or none) for `1`–`9`, `s` or `i`; `Esc` stops the walk. Nothing i
 **Editor** (`edit`): `Ctrl-Space` fix the issue under the cursor (then `1`–`9`, `i` ignore rule) ·
 `Ctrl-g` fix all (single suggestions applied on their own, a popup for each issue with several or
 none: `1`–`9`, `s` skip, `i` ignore rule, `Esc` stop; every fix can be undone with `Ctrl-u`) ·
-`Ctrl-n`/`Ctrl-p` jump to the next/previous issue · `Ctrl-s` save · `Ctrl-q` quit (asks once if
+`Ctrl-n`/`Ctrl-p` jump to the next/previous issue · `Ctrl-s` save (to a new `./grammar-….txt` when no file was given) · `Ctrl-q` quit (asks once if
 unsaved). Other keys edit text (emacs-style bindings from ratatui-textarea).
 
 ## Configuration
